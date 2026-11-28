@@ -16,23 +16,32 @@ export default async function handler(req) {
   }
 
   const incomingUrl = new URL(req.url);
-  const targetUrl = `${UPSTREAM}${incomingUrl.pathname}${incomingUrl.search}`;
+  const rawPath = incomingUrl.searchParams.get("__path") || "";
+  incomingUrl.searchParams.delete("__path");
+  const cleanPath = rawPath ? `/${rawPath.replace(/^\/+/, "")}` : "/";
+  const qs = incomingUrl.searchParams.toString();
+  const targetUrl = `${UPSTREAM}${cleanPath}${qs ? `?${qs}` : ""}`;
 
   const headers = new Headers(req.headers);
   headers.delete("host");
   headers.delete("origin");
   headers.delete("referer");
 
+  const body =
+    req.method === "GET" || req.method === "HEAD"
+      ? undefined
+      : await req.arrayBuffer();
+
   const upstreamRes = await fetch(targetUrl, {
     method: req.method,
     headers,
-    body: req.method === "GET" || req.method === "HEAD" ? undefined : req.body,
+    body,
     redirect: "follow",
   });
 
   const resHeaders = new Headers(upstreamRes.headers);
   for (const [k, v] of Object.entries(corsHeaders)) resHeaders.set(k, v);
-  if (incomingUrl.pathname.startsWith("/api/")) {
+  if (cleanPath.startsWith("/api/")) {
     resHeaders.delete("set-cookie");
   }
 
